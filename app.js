@@ -6,6 +6,10 @@
     CATEGORIES: 'sakuku_categories_v1',
     PREFS: 'sakuku_prefs_v1',
   };
+  const DEFAULT_SUPABASE = { url: 'https://vdpkwyvjaydhpujvxvua.supabase.co', key: 'sb_publishable_OTtz7jPVQmKOhV2P5U0LXA_h4gkv69c' };
+  const CLOUD_KEY = 'sakuku_supabase_config_v1';
+  const GEMINI_KEY = 'sakuku_gemini_api_key_v1';
+  let supabaseClient = null;
 
   const DEFAULT_CATEGORIES = [
     { id: 'food', name: 'Makanan', icon: '🍜', color: '#D97757', type: 'expense', isDefault: true },
@@ -197,6 +201,64 @@
 
   function savePrefs() {
     localStorage.setItem(STORAGE_KEYS.PREFS, JSON.stringify(state.prefs));
+  }
+
+  function cloudConfig() {
+    try { return { ...DEFAULT_SUPABASE, ...JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}') }; }
+    catch { return { ...DEFAULT_SUPABASE }; }
+  }
+
+  function cloudRow(tx) {
+    const cat = getCategoryById(tx.categoryId);
+    return { id: tx.id, type: tx.type, amount: Number(tx.amount), category: cat.name, note: tx.note || '', date: tx.date };
+  }
+
+  function fromCloudRow(row) {
+    const cat = state.categories.find((item) => item.name === row.category && item.type === row.type);
+    return { id: String(row.id), type: row.type, amount: Number(row.amount), categoryId: cat ? cat.id : (row.type === 'income' ? 'other_inc' : 'other_exp'), note: row.note || '', date: row.date, createdAt: Date.now() };
+  }
+
+  function updateCloudStatus(connected) {
+    const badge = $('supabase-status');
+    if (badge) { badge.textContent = connected ? 'Terhubung' : 'Mode Lokal'; badge.classList.toggle('text-[#236B61]', connected); badge.classList.toggle('dark:text-[#66C7B8]', connected); }
+  }
+
+  async function connectSupabase(url, key, notify = false) {
+    supabaseClient = null;
+    updateCloudStatus(false);
+    if (!navigator.onLine || !window.supabase?.createClient || !url || !key) return false;
+    try {
+      const client = window.supabase.createClient(url, key);
+      const { data, error } = await client.from('transactions').select('id,type,amount,category,note,date');
+      if (error) throw error;
+      supabaseClient = client;
+      if (Array.isArray(data)) {
+        if (data.length) {
+          state.transactions = data.map(fromCloudRow);
+          saveTransactions();
+        } else if (state.transactions.length) {
+          state.transactions.forEach(syncUpsert);
+        }
+      }
+      updateCloudStatus(true);
+      if (notify) showToast('Supabase berhasil dihubungkan');
+      renderAll();
+      return true;
+    } catch (error) {
+      console.warn('Supabase tidak tersedia; menggunakan penyimpanan lokal.', error);
+      supabaseClient = null;
+      updateCloudStatus(false);
+      if (notify) showToast('Gagal terhubung. Periksa URL, key, tabel/RLS, atau koneksi.', 'error');
+      return false;
+    }
+  }
+
+  function syncUpsert(tx) {
+    if (supabaseClient) supabaseClient.from('transactions').upsert(cloudRow(tx)).then(({ error }) => { if (error) { supabaseClient = null; updateCloudStatus(false); } });
+  }
+
+  function syncDelete(id) {
+    if (supabaseClient) supabaseClient.from('transactions').delete().eq('id', id).then(({ error }) => { if (error) { supabaseClient = null; updateCloudStatus(false); } });
   }
 
   function getCategoryById(id) {
@@ -829,6 +891,10 @@
 
   // ---------- Render: Settings View ----------
   function renderSettings() {
+    const config = cloudConfig();
+    if ($('supabase-url-input')) $('supabase-url-input').value = config.url;
+    if ($('supabase-key-input')) $('supabase-key-input').value = config.key;
+    if ($('gemini-key-input')) $('gemini-key-input').value = localStorage.getItem(GEMINI_KEY) || '';
     const list = $('settings-categories-list');
     list.innerHTML = state.categories
       .map((cat) => {
@@ -975,9 +1041,10 @@
           note,
         };
       }
+      const updated = state.transactions.find((t) => t.id === id); if (updated) syncUpsert(updated);
       showToast('Transaksi diperbarui');
     } else {
-      state.transactions.push({
+      const created = {
         id: generateId('tx'),
         type: state.txForm.type,
         amount,
@@ -985,7 +1052,9 @@
         date,
         note,
         createdAt: Date.now(),
-      });
+      };
+      state.transactions.push(created);
+      syncUpsert(created);
       showToast('Transaksi berhasil dicatat');
     }
 
@@ -1003,6 +1072,7 @@
 
     state.lastDeletedTx = target;
     state.transactions = state.transactions.filter((t) => t.id !== id);
+    syncDelete(id);
     saveTransactions();
     closeTransactionModal();
     renderAll();
@@ -1012,6 +1082,7 @@
       onClick: () => {
         if (!state.lastDeletedTx) return;
         state.transactions.push(state.lastDeletedTx);
+        syncUpsert(state.lastDeletedTx);
         state.lastDeletedTx = null;
         saveTransactions();
         renderAll();
@@ -1228,7 +1299,9 @@
         const validTx = data.transactions.filter(
           (t) => t && (t.type === 'income' || t.type === 'expense') && Number(t.amount) > 0 && t.date
         );
+        state.transactions.forEach((tx) => syncDelete(tx.id));
         state.transactions = validTx;
+        validTx.forEach(syncUpsert);
         if (Array.isArray(data.categories) && data.categories.length > 0) {
           state.categories = data.categories;
           saveCategories();
@@ -1335,8 +1408,49 @@
     badge.classList.toggle('inline-flex', offline);
   }
 
+  async function handleAiQuickAdd() {
+    const input = $('ai-quick-input');
+    const text = input.value.trim();
+    const apiKey = localStorage.getItem(GEMINI_KEY) || '';
+    if (!apiKey) { showToast('Isi Gemini API Key di Pengaturan terlebih dahulu', 'error'); return; }
+    if (!text) { showToast('Tulis transaksi yang ingin dicatat', 'error'); input.focus(); return; }
+    const button = $('ai-quick-submit');
+    button.disabled = true; button.textContent = 'Memproses...';
+    try {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: `Ekstrak transaksi keuangan dari teks berikut. Balas JSON saja dengan schema {"type":"expense"|"income","amount":number,"category":string,"note":string,"date":"YYYY-MM-DD"}. Nominal dalam rupiah; rb/ribu berarti x1000. Jika tanggal tidak disebut, gunakan ${getLocalDateString()}. Kategori gunakan salah satu nama umum: Makanan, Transportasi, Belanja, Tagihan, Hiburan, Kesehatan, Pendidikan, Lainnya, Gaji, Bonus, Freelance, Investasi. Teks: ${text}` }] }], generationConfig: { responseMimeType: 'application/json' } })
+      });
+      if (!response.ok) { const detail = await response.json().catch(() => ({})); throw new Error(detail.error?.message || 'Permintaan Gemini gagal. Periksa API key dan koneksi.'); }
+      const result = await response.json();
+      const parsed = JSON.parse(result.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+      const type = parsed.type === 'income' ? 'income' : 'expense';
+      const amount = Number(parsed.amount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error('AI tidak menemukan nominal transaksi yang valid.');
+      const categoryName = String(parsed.category || 'Lainnya').toLocaleLowerCase('id');
+      const category = state.categories.find((item) => item.type === type && item.name.toLocaleLowerCase('id') === categoryName)
+        || state.categories.find((item) => item.type === type && (categoryName.includes(item.name.toLocaleLowerCase('id')) || item.name.toLocaleLowerCase('id').includes(categoryName)))
+        || state.categories.find((item) => item.id === (type === 'income' ? 'other_inc' : 'other_exp'));
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date) ? parsed.date : getLocalDateString();
+      const tx = { id: generateId('tx'), type, amount, categoryId: category.id, note: String(parsed.note || text), date, createdAt: Date.now() };
+      state.transactions.push(tx); saveTransactions(); syncUpsert(tx); renderAll();
+      input.value = ''; showToast(`Transaksi ${type === 'income' ? 'pemasukan' : 'pengeluaran'} berhasil dicatat`);
+    } catch (error) {
+      showToast(error.message || 'Gagal memproses transaksi AI. Coba lagi.', 'error');
+    } finally { button.disabled = false; button.textContent = 'Catat AI'; }
+  }
+
   // ---------- Event Bindings ----------
   function bindEvents() {
+    $('ai-quick-submit').addEventListener('click', handleAiQuickAdd);
+    $('ai-quick-input').addEventListener('keydown', (event) => { if (event.key === 'Enter') handleAiQuickAdd(); });
+    $('gemini-key-input').addEventListener('change', (event) => localStorage.setItem(GEMINI_KEY, event.target.value.trim()));
+    $('supabase-connect-btn').addEventListener('click', async () => {
+      const config = { url: $('supabase-url-input').value.trim(), key: $('supabase-key-input').value.trim() };
+      localStorage.setItem(CLOUD_KEY, JSON.stringify(config));
+      const connected = await connectSupabase(config.url, config.key, true);
+      if (connected) { state.transactions.forEach(syncUpsert); }
+    });
     // Theme & Privacy
     $('theme-toggle-btn').addEventListener('click', toggleTheme);
     $('toggle-privacy-btn').addEventListener('click', togglePrivacy);
@@ -1467,6 +1581,7 @@
         confirmText: 'Hapus Semua',
         confirmClass: 'bg-[#C95F50] hover:bg-[#A84334]',
         onConfirm: () => {
+          state.transactions.forEach((tx) => syncDelete(tx.id));
           state.transactions = [];
           saveTransactions();
           renderAll();
@@ -1512,7 +1627,7 @@
     });
 
     window.addEventListener('online', updateNetworkStatus);
-    window.addEventListener('offline', updateNetworkStatus);
+    window.addEventListener('offline', () => { updateNetworkStatus(); supabaseClient = null; updateCloudStatus(false); });
 
     // Escape key closes modals
     document.addEventListener('keydown', (e) => {
@@ -1540,6 +1655,8 @@
     bindEvents();
     switchTab('home');
     renderAll();
+    const config = cloudConfig();
+    connectSupabase(config.url, config.key);
     updateNetworkStatus();
     registerServiceWorker();
     updatePwaStatusUI();

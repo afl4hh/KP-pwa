@@ -22,6 +22,8 @@ SakuKu adalah aplikasi pencatatan keuangan pribadi berbasis web yang dapat dipas
 - Tema terang dan gelap yang tersimpan di perangkat.
 - Ekspor transaksi ke CSV, backup dan pemulihan JSON, serta data contoh untuk demo.
 - Status jaringan, instalasi PWA, dan penggunaan offline melalui Service Worker.
+- Sinkronisasi transaksi ke Supabase (`transactions`) dengan `localStorage` sebagai fallback offline.
+- Smart Input AI untuk mengubah kalimat transaksi menjadi catatan terstruktur menggunakan Gemini API.
 - Layout responsif mobile-first untuk ponsel, tablet, dan desktop, dengan header full-width serta konten utama berlebar maksimal 5xl pada desktop.
 
 ## Skema warna
@@ -52,5 +54,9 @@ Indikator pemasukan dan pengeluaran mempertahankan warna semantik hijau dan mera
 Untuk menggunakan PWA, pilih **Install** pada prompt/browser jika tersedia. Pada iOS, buka situs melalui Safari, ketuk **Bagikan**, lalu pilih **Add to Home Screen**. Setelah app shell termuat dan tersimpan di cache, aplikasi dapat dibuka offline. Tailwind CDN dan font eksternal dapat memerlukan koneksi saat pertama kali dimuat.
 
 ## Penyimpanan dan backup
+
+SakuKu mencoba menghubungkan Supabase secara otomatis dan tetap mencadangkan data di browser. Jika offline atau koneksi gagal, aplikasi memakai `localStorage`. URL dan Publishable Key dapat diubah di Pengaturan. Database perlu memiliki tabel `transactions` dengan kolom `id`, `type`, `amount`, `category`, `note`, dan `date`, serta kebijakan RLS yang mengizinkan operasi aplikasi.
+
+Untuk Smart Input AI, buat Gemini API Key di [Google AI Studio](https://aistudio.google.com/) lalu masukkan di Pengaturan. Key disimpan pada `localStorage` browser ini, bukan di berkas proyek. Parsing memakai Gemini `gemini-2.5-flash` dan memerlukan internet.
 
 Data disimpan pada browser/perangkat yang digunakan dan tidak otomatis tersinkron ke perangkat lain. Gunakan **Pengaturan → Ekspor CSV** untuk laporan tabel atau **Backup JSON** untuk memulihkan transaksi dan kategori. Simpan file backup JSON dengan aman sebelum menghapus data browser.
