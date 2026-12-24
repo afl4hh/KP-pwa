@@ -1456,7 +1456,7 @@
     const button = $('ai-quick-submit');
     button.disabled = true; button.textContent = 'Memproses...';
     try {
-      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: `Ekstrak transaksi keuangan dari teks berikut. Balas JSON saja dengan schema {"type":"expense"|"income","amount":number,"category":string,"note":string,"date":"YYYY-MM-DD"}. Nominal dalam rupiah; rb/ribu berarti x1000. Jika tanggal tidak disebut, gunakan ${getLocalDateString()}. Kategori gunakan salah satu nama umum: Makanan, Transportasi, Belanja, Tagihan, Hiburan, Kesehatan, Pendidikan, Lainnya, Gaji, Bonus, Freelance, Investasi. Teks: ${text}` }] }], generationConfig: { responseMimeType: 'application/json' } })
       });
