@@ -1447,6 +1447,16 @@
     badge.classList.toggle('inline-flex', offline);
   }
 
+  function parseIndonesianAmount(text) {
+    const match = String(text || '').match(/(\d+(?:[.,]\d+)?)\s*(rb|ribu|k|jt|juta)(?![a-z])/i);
+    if (!match) return null;
+    const value = Number(match[1].replace(',', '.'));
+    const suffix = match[2].toLowerCase();
+    const multiplier = suffix === 'jt' || suffix === 'juta' ? 1000000 : 1000;
+    const amount = Math.round(value * multiplier);
+    return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+  }
+
   async function handleAiQuickAdd() {
     const input = $('ai-quick-input');
     const text = input.value.trim();
@@ -1458,7 +1468,7 @@
     try {
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: `Ekstrak transaksi keuangan dari teks berikut. Wajib balas JSON murni tanpa markdown atau teks tambahan dengan schema {"type":"expense"|"income","amount":number,"category":string,"note":string,"date":"YYYY-MM-DD"}. amount wajib angka bulat (integer) dalam rupiah, tanpa titik, koma, simbol mata uang, atau pemisah ribuan; contoh Rp 25.000 harus menjadi 25000. Nominal rb/ribu berarti dikali 1000. Jika tanggal tidak disebut, gunakan ${getLocalDateString()}. Kategori gunakan salah satu nama umum: Makanan, Transportasi, Belanja, Tagihan, Hiburan, Kesehatan, Pendidikan, Lainnya, Gaji, Bonus, Freelance, Investasi. Teks: ${text}` }] }], generationConfig: { responseMimeType: 'application/json' } })
+        body: JSON.stringify({ contents: [{ parts: [{ text: `Ekstrak transaksi keuangan dari teks berikut. Wajib balas JSON murni tanpa markdown atau teks tambahan dengan schema {"type":"expense"|"income","amount":number,"category":string,"note":string,"date":"YYYY-MM-DD"}. amount wajib angka bulat (integer) dalam rupiah, tanpa titik, koma, simbol mata uang, atau pemisah ribuan. Konversi nominal dengan benar: "15rb" / "15k" / "15 ribu" -> 15000; "500rb" / "500 ribu" -> 500000; "1.5jt" / "1,5 juta" -> 1500000. Contoh Rp 25.000 menjadi 25000. Jika tanggal tidak disebut, gunakan ${getLocalDateString()}. Kategori gunakan salah satu nama umum: Makanan, Transportasi, Belanja, Tagihan, Hiburan, Kesehatan, Pendidikan, Lainnya, Gaji, Bonus, Freelance, Investasi. Teks: ${text}` }] }], generationConfig: { responseMimeType: 'application/json' } })
       });
       if (!response.ok) { const detail = await response.json().catch(() => ({})); throw new Error(detail.error?.message || 'Permintaan Gemini gagal. Periksa API key dan koneksi.'); }
       const result = await response.json();
@@ -1467,9 +1477,10 @@
       const cleanResponse = rawResponse.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
       const parsed = JSON.parse(cleanResponse);
       const type = parsed.type === 'income' ? 'income' : 'expense';
-      const amount = typeof parsed.amount === 'string'
+      const aiAmount = typeof parsed.amount === 'string'
         ? Number(parsed.amount.replace(/\D/g, ''))
         : Number(parsed.amount);
+      const amount = parseIndonesianAmount(text) ?? parseIndonesianAmount(parsed.amount) ?? Math.round(aiAmount);
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('AI tidak menemukan nominal transaksi yang valid.');
       const categoryName = String(parsed.category || 'Lainnya').toLocaleLowerCase('id');
       const category = state.categories.find((item) => item.type === type && item.name.toLocaleLowerCase('id') === categoryName)
