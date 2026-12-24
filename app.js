@@ -210,7 +210,19 @@
 
   function cloudRow(tx) {
     const cat = getCategoryById(tx.categoryId);
-    return { id: tx.id, type: tx.type, amount: Number(tx.amount), category: cat.name, note: tx.note || '', date: tx.date };
+    const date = typeof tx.date === 'string' ? tx.date.slice(0, 10) : '';
+    return { type: tx.type === 'income' ? 'income' : 'expense', amount: Number(tx.amount), category: String(cat.name), note: String(tx.note || ''), date };
+  }
+
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  function logSupabaseError(action, error) {
+    console.error(`Supabase transaction ${action} gagal:`, {
+      message: error?.message,
+      details: error?.details,
+      hint: error?.hint,
+      code: error?.code,
+    });
   }
 
   function fromCloudRow(row) {
@@ -253,12 +265,39 @@
     }
   }
 
-  function syncUpsert(tx) {
-    if (supabaseClient) supabaseClient.from('transactions').upsert(cloudRow(tx)).then(({ error }) => { if (error) { supabaseClient = null; updateCloudStatus(false); } });
+  async function syncUpsert(tx) {
+    if (!supabaseClient) return;
+    const client = supabaseClient;
+    const payload = cloudRow(tx);
+    // A transaction with a local ID has never been inserted in Supabase.
+    const isCloudRow = UUID_PATTERN.test(String(tx.id || ''));
+    try {
+      const result = isCloudRow
+        ? await client.from('transactions').update(payload).eq('id', tx.id).select('id').single()
+        : await client.from('transactions').insert(payload).select('id').single();
+      if (result.error) throw result.error;
+      if (result.data?.id && !isCloudRow) {
+        tx.id = String(result.data.id);
+        saveTransactions();
+      }
+    } catch (error) {
+      logSupabaseError(isCloudRow ? 'update' : 'insert', error);
+      if (supabaseClient === client) supabaseClient = null;
+      updateCloudStatus(false);
+    }
   }
 
-  function syncDelete(id) {
-    if (supabaseClient) supabaseClient.from('transactions').delete().eq('id', id).then(({ error }) => { if (error) { supabaseClient = null; updateCloudStatus(false); } });
+  async function syncDelete(id) {
+    if (!supabaseClient || !UUID_PATTERN.test(String(id || ''))) return;
+    const client = supabaseClient;
+    try {
+      const { error } = await client.from('transactions').delete().eq('id', id);
+      if (error) throw error;
+    } catch (error) {
+      logSupabaseError('delete', error);
+      if (supabaseClient === client) supabaseClient = null;
+      updateCloudStatus(false);
+    }
   }
 
   function getCategoryById(id) {
