@@ -1458,13 +1458,18 @@
     try {
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: `Ekstrak transaksi keuangan dari teks berikut. Balas JSON saja dengan schema {"type":"expense"|"income","amount":number,"category":string,"note":string,"date":"YYYY-MM-DD"}. Nominal dalam rupiah; rb/ribu berarti x1000. Jika tanggal tidak disebut, gunakan ${getLocalDateString()}. Kategori gunakan salah satu nama umum: Makanan, Transportasi, Belanja, Tagihan, Hiburan, Kesehatan, Pendidikan, Lainnya, Gaji, Bonus, Freelance, Investasi. Teks: ${text}` }] }], generationConfig: { responseMimeType: 'application/json' } })
+        body: JSON.stringify({ contents: [{ parts: [{ text: `Ekstrak transaksi keuangan dari teks berikut. Wajib balas JSON murni tanpa markdown atau teks tambahan dengan schema {"type":"expense"|"income","amount":number,"category":string,"note":string,"date":"YYYY-MM-DD"}. amount wajib angka bulat (integer) dalam rupiah, tanpa titik, koma, simbol mata uang, atau pemisah ribuan; contoh Rp 25.000 harus menjadi 25000. Nominal rb/ribu berarti dikali 1000. Jika tanggal tidak disebut, gunakan ${getLocalDateString()}. Kategori gunakan salah satu nama umum: Makanan, Transportasi, Belanja, Tagihan, Hiburan, Kesehatan, Pendidikan, Lainnya, Gaji, Bonus, Freelance, Investasi. Teks: ${text}` }] }], generationConfig: { responseMimeType: 'application/json' } })
       });
       if (!response.ok) { const detail = await response.json().catch(() => ({})); throw new Error(detail.error?.message || 'Permintaan Gemini gagal. Periksa API key dan koneksi.'); }
       const result = await response.json();
-      const parsed = JSON.parse(result.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+      const rawResponse = result.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      console.log('Raw AI response:', rawResponse);
+      const cleanResponse = rawResponse.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+      const parsed = JSON.parse(cleanResponse);
       const type = parsed.type === 'income' ? 'income' : 'expense';
-      const amount = Number(parsed.amount);
+      const amount = typeof parsed.amount === 'string'
+        ? Number(parsed.amount.replace(/\D/g, ''))
+        : Number(parsed.amount);
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('AI tidak menemukan nominal transaksi yang valid.');
       const categoryName = String(parsed.category || 'Lainnya').toLocaleLowerCase('id');
       const category = state.categories.find((item) => item.type === type && item.name.toLocaleLowerCase('id') === categoryName)
