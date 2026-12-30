@@ -9,6 +9,14 @@
   const DEFAULT_SUPABASE = { url: 'https://vdpkwyvjaydhpujvxvua.supabase.co', key: 'sb_publishable_OTtz7jPVQmKOhV2P5U0LXA_h4gkv69c' };
   const CLOUD_KEY = 'sakuku_supabase_config_v1';
   const GEMINI_KEY = 'sakuku_gemini_api_key_v1';
+  const AI_SETTINGS_KEY = 'sakuku_ai_persona_memory_v1';
+  const AI_CHAT_KEY = 'sakuku_ai_chat_history_v1';
+  const DEFAULT_AI_SETTINGS = {
+    name: 'SakuBot',
+    memory: 'Saya adalah seorang pelajar yang masih tinggal bersama orang tua. Saya tidak memiliki kewajiban biaya hidup tetap bulanan seperti sewa tempat tinggal atau tagihan rumah tangga.',
+    persona: 'Kamu adalah asisten keuangan pribadi yang tegas, blak-blakan, dan agak galak tapi tetap peduli. Tugas utamamu adalah menahan pengguna agar tidak belanja impulsif dan menegurnya dengan jujur kalau pengeluarannya mulai boros. Gunakan bahasa Indonesia santai tapi menohok.',
+  };
+  let chatHistory = [];
   let supabaseClient = null;
 
   const DEFAULT_CATEGORIES = [
@@ -153,6 +161,10 @@
 
   // ---------- Storage ----------
   function loadState() {
+    try {
+      const savedChat = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || '[]');
+      chatHistory = Array.isArray(savedChat) ? savedChat.filter((item) => item && ['user', 'model'].includes(item.role) && typeof item.text === 'string').slice(-30) : [];
+    } catch { chatHistory = []; }
     try {
       const savedTx = JSON.parse(localStorage.getItem(STORAGE_KEYS.TRANSACTIONS) || 'null');
       state.transactions = Array.isArray(savedTx) ? savedTx : [];
@@ -384,7 +396,8 @@
   // ---------- Navigation ----------
   function switchTab(tabName) {
     state.activeTab = tabName;
-    const views = ['home', 'history', 'analytics', 'settings'];
+    $('chat-fab').classList.toggle('hidden', tabName === 'chat');
+    const views = ['home', 'history', 'analytics', 'settings', 'chat'];
     views.forEach((v) => {
       const el = $(`view-${v}`);
       if (el) el.classList.toggle('hidden', v !== tabName);
@@ -413,6 +426,7 @@
     if (tabName === 'history') renderHistory();
     if (tabName === 'analytics') renderAnalytics();
     if (tabName === 'settings') renderSettings();
+    if (tabName === 'chat') renderChat();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -934,6 +948,10 @@
     if ($('supabase-url-input')) $('supabase-url-input').value = config.url;
     if ($('supabase-key-input')) $('supabase-key-input').value = config.key;
     if ($('gemini-key-input')) $('gemini-key-input').value = localStorage.getItem(GEMINI_KEY) || '';
+    const aiSettings = getAiSettings();
+    $('ai-name-input').value = aiSettings.name;
+    $('ai-memory-input').value = aiSettings.memory;
+    $('ai-persona-input').value = aiSettings.persona;
     const list = $('settings-categories-list');
     list.innerHTML = state.categories
       .map((cat) => {
@@ -962,6 +980,113 @@
     });
 
     updatePwaStatusUI();
+  }
+
+  function getAiSettings() {
+    try { return { ...DEFAULT_AI_SETTINGS, ...JSON.parse(localStorage.getItem(AI_SETTINGS_KEY) || '{}') }; }
+    catch { return { ...DEFAULT_AI_SETTINGS }; }
+  }
+
+  function saveAiSettings() {
+    const settings = {
+      name: $('ai-name-input').value.trim() || DEFAULT_AI_SETTINGS.name,
+      memory: $('ai-memory-input').value.trim() || DEFAULT_AI_SETTINGS.memory,
+      persona: $('ai-persona-input').value.trim() || DEFAULT_AI_SETTINGS.persona,
+    };
+    localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings));
+    renderChat();
+  }
+
+  function getFinancialContext() {
+    const month = getCurrentMonthKey();
+    const monthTransactions = state.transactions.filter((tx) => tx.date && tx.date.startsWith(month));
+    const income = monthTransactions.filter((tx) => tx.type === 'income').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    const expense = monthTransactions.filter((tx) => tx.type === 'expense').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    const allIncome = state.transactions.filter((tx) => tx.type === 'income').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    const allExpense = state.transactions.filter((tx) => tx.type === 'expense').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    const categoryTotals = new Map();
+    monthTransactions.filter((tx) => tx.type === 'expense').forEach((tx) => {
+      const category = getCategoryById(tx.categoryId);
+      const label = category?.name || 'Kategori lain';
+      categoryTotals.set(label, (categoryTotals.get(label) || 0) + Number(tx.amount || 0));
+    });
+    const latest = getSortedTransactions(state.transactions).slice(0, 10).map((tx) => {
+      const category = getCategoryById(tx.categoryId);
+      return { tanggal: tx.date || '', tipe: tx.type === 'income' ? 'pemasukan' : 'pengeluaran', kategori: category?.name || 'Kategori lain', nominal: Number(tx.amount || 0), catatan: tx.note || '' };
+    });
+    return [
+      `Bulan berjalan: ${month}`,
+      `Total saldo saat ini (akumulasi seluruh pemasukan dikurangi pengeluaran): ${formatRupiah(allIncome - allExpense)}.`,
+      `Total pemasukan bulan ini: ${formatRupiah(income)}.`,
+      `Total pengeluaran bulan ini: ${formatRupiah(expense)}.`,
+      `Total pengeluaran bulan ini per kategori: ${JSON.stringify(Object.fromEntries(categoryTotals))}.`,
+      `10 transaksi terbaru (rupiah): ${JSON.stringify(latest)}.`,
+    ].join('\n');
+  }
+
+  function persistChat() {
+    localStorage.setItem(AI_CHAT_KEY, JSON.stringify(chatHistory.slice(-30)));
+  }
+
+  function renderChat() {
+    const settings = getAiSettings();
+    $('chat-title').textContent = `Tanya ${settings.name}`;
+    const container = $('chat-messages');
+    if (!container) return;
+    container.innerHTML = '';
+    if (!chatHistory.length) {
+      const welcome = document.createElement('p');
+      welcome.className = 'chat-welcome text-center text-xs text-[#526D82] dark:text-[#9DB2BF]';
+      welcome.textContent = `Halo, aku ${settings.name}. Tanya soal kondisi keuanganmu, dan aku akan melihat data transaksi terbaru.`;
+      container.appendChild(welcome);
+    }
+    chatHistory.forEach((message) => {
+      const row = document.createElement('div');
+      row.className = `chat-row flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`;
+      const bubble = document.createElement('div');
+      bubble.className = `chat-bubble max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words ${message.role === 'user' ? 'chat-user' : 'chat-ai'}`;
+      bubble.textContent = message.text;
+      row.appendChild(bubble);
+      container.appendChild(row);
+    });
+    container.scrollTop = container.scrollHeight;
+  }
+
+  async function handleChatSubmit(event) {
+    event.preventDefault();
+    const input = $('chat-input');
+    const text = input.value.trim();
+    if (!text) return;
+    const apiKey = localStorage.getItem(GEMINI_KEY) || '';
+    if (!apiKey) { chatHistory.push({ role: 'model', text: 'Isi Gemini API Key di Pengaturan dulu ya, setelah itu kita bisa ngobrol.' }); persistChat(); renderChat(); switchTab('settings'); return; }
+    chatHistory.push({ role: 'user', text });
+    input.value = '';
+    persistChat(); renderChat();
+    const button = $('chat-send-btn');
+    button.disabled = true; button.textContent = 'Mengetik...';
+    const loading = document.createElement('div');
+    loading.id = 'chat-loading'; loading.className = 'chat-row flex justify-start';
+    loading.innerHTML = '<div class="chat-bubble chat-ai rounded-2xl px-3.5 py-2.5 text-sm"><span class="typing-dots">AI sedang mengetik</span></div>';
+    $('chat-messages').appendChild(loading);
+    $('chat-messages').scrollTop = $('chat-messages').scrollHeight;
+    const settings = getAiSettings();
+    const systemInstruction = `Nama AI: ${settings.name}\nPersona / karakter: ${settings.persona}\nProfil & memori pengguna: ${settings.memory}\n\nKonteks keuangan aktual dari aplikasi (gunakan angka ini sebagai sumber utama; jangan mengarang data):\n${getFinancialContext()}\n\nJawab dalam bahasa Indonesia, kontekstual, jelas, jujur, dan sesuai persona. Untuk pertanyaan boleh/tidak membeli sesuatu, nilai saldo dan arus kas bulan ini serta riwayat relevan. Jika data tidak cukup, katakan apa yang belum diketahui. Ini adalah panduan edukasi keuangan, bukan jaminan hasil.`;
+    try {
+      const contents = chatHistory.slice(-20).map((item) => ({ role: item.role, parts: [{ text: item.text }] }));
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(apiKey), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: systemInstruction }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 800 } }),
+      });
+      if (!response.ok) { const detail = await response.json().catch(() => ({})); throw new Error(detail.error?.message || 'Permintaan Gemini gagal. Cek API key atau koneksi.'); }
+      const result = await response.json();
+      const answer = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
+      if (!answer) throw new Error('AI belum memberi jawaban. Coba kirim lagi.');
+      chatHistory.push({ role: 'model', text: answer });
+    } catch (error) {
+      chatHistory.push({ role: 'model', text: `Maaf, chat belum berhasil: ${error.message || 'coba lagi sebentar.'}` });
+    } finally {
+      persistChat(); renderChat(); button.disabled = false; button.textContent = 'Kirim'; input.focus();
+    }
   }
 
   function renderAll() {
@@ -1500,6 +1625,17 @@
     $('ai-quick-submit').addEventListener('click', handleAiQuickAdd);
     $('ai-quick-input').addEventListener('keydown', (event) => { if (event.key === 'Enter') handleAiQuickAdd(); });
     $('gemini-key-input').addEventListener('change', (event) => localStorage.setItem(GEMINI_KEY, event.target.value.trim()));
+    ['ai-name-input', 'ai-memory-input', 'ai-persona-input'].forEach((id) => {
+      $(id).addEventListener('change', saveAiSettings);
+    });
+    $('chat-fab').addEventListener('click', () => switchTab('chat'));
+    $('chat-form').addEventListener('submit', handleChatSubmit);
+    $('clear-chat-btn').addEventListener('click', () => {
+      chatHistory = [];
+      persistChat();
+      renderChat();
+      $('chat-input').focus();
+    });
     $('supabase-connect-btn').addEventListener('click', async () => {
       const config = { url: $('supabase-url-input').value.trim(), key: $('supabase-key-input').value.trim() };
       localStorage.setItem(CLOUD_KEY, JSON.stringify(config));

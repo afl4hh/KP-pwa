@@ -24,6 +24,8 @@ SakuKu adalah aplikasi pencatatan keuangan pribadi berbasis web yang dapat dipas
 - Status jaringan, instalasi PWA, dan penggunaan offline melalui Service Worker.
 - Sinkronisasi transaksi ke Supabase (`transactions`) dengan `localStorage` sebagai fallback offline.
 - Smart Input AI untuk mengubah kalimat transaksi menjadi catatan terstruktur menggunakan Gemini API.
+- Tanya AI untuk konsultasi keuangan dengan persona dan memori pengguna yang dapat diatur, serta konteks saldo, arus kas bulan berjalan, kategori pengeluaran, dan 10 transaksi terbaru.
+- Riwayat percakapan Tanya AI tersimpan lokal, dengan opsi Hapus Chat untuk memulai percakapan baru.
 - Layout responsif mobile-first untuk ponsel, tablet, dan desktop, dengan header full-width serta konten utama berlebar maksimal 5xl pada desktop.
 
 ## Skema warna
@@ -57,6 +59,6 @@ Untuk menggunakan PWA, pilih **Install** pada prompt/browser jika tersedia. Pada
 
 SakuKu mencoba menghubungkan Supabase secara otomatis dan tetap mencadangkan data di browser. Jika offline atau koneksi gagal, aplikasi memakai `localStorage`. URL dan Publishable Key dapat diubah di Pengaturan. Database perlu memiliki tabel `transactions` dengan kolom `id`, `type`, `amount`, `category`, `note`, dan `date`, serta kebijakan RLS yang mengizinkan operasi aplikasi.
 
-Untuk Smart Input AI, buat Gemini API Key di [Google AI Studio](https://aistudio.google.com/) lalu masukkan di Pengaturan. Key disimpan pada `localStorage` browser ini, bukan di berkas proyek. Parsing memakai Gemini `gemini-3.5-flash-lite` dan memerlukan internet.
+Untuk Smart Input AI dan Tanya AI, buat Gemini API Key di [Google AI Studio](https://aistudio.google.com/) lalu masukkan di Pengaturan. Key disimpan pada `localStorage` browser ini, bukan di berkas proyek. Kedua fitur memakai Gemini `gemini-3.5-flash-lite` dan memerlukan internet. Nama AI, profil/memori pengguna, persona AI, serta 30 pesan chat terakhir juga tersimpan di `localStorage` perangkat ini. Tanya AI menyusun konteks keuangan terbaru dari state aplikasi (Supabase saat tersambung, dengan transaksi lokal sebagai fallback) setiap kali pesan dikirim.
 
 Data disimpan pada browser/perangkat yang digunakan dan tidak otomatis tersinkron ke perangkat lain. Gunakan **Pengaturan → Ekspor CSV** untuk laporan tabel atau **Backup JSON** untuk memulihkan transaksi dan kategori. Simpan file backup JSON dengan aman sebelum menghapus data browser.

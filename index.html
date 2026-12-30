@@ -113,6 +113,7 @@
         <button data-tab="history" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Riwayat</button>
         <button data-tab="analytics" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Analitik</button>
         <button data-tab="settings" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Pengaturan</button>
+        <button data-tab="chat" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">Tanya AI</button>
       </nav>
       </div>
     </header>
@@ -394,7 +395,13 @@
           <label class="block text-xs font-semibold">Publishable Key<input id="supabase-key-input" type="password" autocomplete="off" class="mt-1 w-full px-3 py-2.5 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-xs" /></label>
           <button id="supabase-connect-btn" type="button" class="px-4 py-2.5 rounded-xl bg-[#708DA9] hover:bg-[#5A7691] text-white text-xs font-bold">Simpan & Hubungkan</button>
         </div>
-        <div class="rounded-3xl bg-[#E4DEC8] dark:bg-[#27374D] border border-[#A9BDCB]/80 dark:border-[#526D82] p-4 sm:p-5 shadow-sm space-y-2"><h3 class="text-sm sm:text-base font-bold">Smart Input AI</h3><label for="gemini-key-input" class="text-xs font-semibold">Gemini API Key</label><input id="gemini-key-input" type="password" autocomplete="off" placeholder="Masukkan Gemini API Key" class="w-full px-3 py-2.5 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-xs" /><p class="text-xs text-[#526D82] dark:text-[#9DB2BF]/80">Buat API key di <a class="underline" href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a>. Key disimpan di browser ini.</p></div>
+        <div class="rounded-3xl bg-[#E4DEC8] dark:bg-[#27374D] border border-[#A9BDCB]/80 dark:border-[#526D82] p-4 sm:p-5 shadow-sm space-y-3"><h3 class="text-sm sm:text-base font-bold">Smart Input AI</h3><label for="gemini-key-input" class="text-xs font-semibold">Gemini API Key</label><input id="gemini-key-input" type="password" autocomplete="off" placeholder="Masukkan Gemini API Key" class="w-full px-3 py-2.5 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-xs" /><p class="text-xs text-[#526D82] dark:text-[#9DB2BF]/80">Buat API key di <a class="underline" href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a>. Key disimpan di browser ini.</p>
+          <div class="border-t border-[#A9BDCB]/70 dark:border-[#526D82] pt-3 space-y-3"><div><h4 class="text-sm font-bold">Persona & Memori AI</h4><p class="text-xs text-[#526D82] dark:text-[#9DB2BF]/80 mt-1">Dipakai oleh Tanya AI dan tersimpan di perangkat ini.</p></div>
+            <label class="block text-xs font-semibold">Nama AI<input id="ai-name-input" maxlength="40" type="text" class="mt-1 w-full px-3 py-2.5 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-xs" /></label>
+            <label class="block text-xs font-semibold">Profil & Memori Pengguna<textarea id="ai-memory-input" rows="4" class="mt-1 w-full px-3 py-2.5 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-xs resize-y"></textarea></label>
+            <label class="block text-xs font-semibold">Persona / Karakter AI<textarea id="ai-persona-input" rows="4" class="mt-1 w-full px-3 py-2.5 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-xs resize-y"></textarea></label>
+          </div>
+        </div>
         <!-- Kelola Kategori -->
         <div class="rounded-3xl bg-[#E4DEC8] dark:bg-[#27374D] border border-[#A9BDCB]/80 dark:border-[#526D82] p-4 sm:p-5 shadow-sm space-y-4">
           <div class="flex items-center justify-between">
@@ -454,8 +461,19 @@
           </div>
         </div>
       </section>
+
+      <!-- VIEW: TANYA AI -->
+      <section id="view-chat" class="view-panel hidden">
+        <div class="chat-panel rounded-3xl bg-[#E4DEC8] dark:bg-[#27374D] border border-[#A9BDCB]/80 dark:border-[#526D82] shadow-sm overflow-hidden flex flex-col">
+          <div class="flex items-center justify-between gap-3 p-4 border-b border-[#A9BDCB]/70 dark:border-[#526D82]"><div><h2 id="chat-title" class="text-base font-extrabold">Tanya SakuBot</h2><p class="text-xs text-[#526D82] dark:text-[#9DB2BF]/80">Tanya soal keputusan dan kebiasaan keuanganmu</p></div><button id="clear-chat-btn" type="button" class="shrink-0 px-3 py-2 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-xs font-bold">Hapus Chat</button></div>
+          <div id="chat-messages" class="chat-messages flex-1 overflow-y-auto p-4 space-y-3" aria-live="polite"></div>
+          <form id="chat-form" class="flex items-end gap-2 p-3 border-t border-[#A9BDCB]/70 dark:border-[#526D82]"><textarea id="chat-input" rows="1" maxlength="2000" aria-label="Pesan untuk AI" placeholder="Tulis pertanyaanmu..." class="min-w-0 flex-1 resize-none px-3 py-2.5 rounded-xl bg-[#F4EFE6] dark:bg-[#526D82] border border-[#A9BDCB]/70 text-sm outline-none focus:ring-2 focus:ring-[#708DA9]"></textarea><button id="chat-send-btn" type="submit" class="px-4 py-2.5 rounded-xl bg-[#708DA9] hover:bg-[#5A7691] text-white text-xs font-bold">Kirim</button></form>
+        </div>
+      </section>
     </main>
   </div>
+
+  <button id="chat-fab" type="button" class="chat-fab fixed right-4 bottom-20 sm:bottom-6 z-20 px-4 py-3 rounded-full bg-[#435F7B] hover:bg-[#27374D] text-white text-xs font-extrabold shadow-lg">Tanya AI</button>
 
   <!-- Mobile Bottom Navigation -->
   <nav class="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-[#E4DEC8]/92 dark:bg-[#27374D]/92 backdrop-blur-xl border-t border-[#A9BDCB]/80 dark:border-[#526D82] pb-safe" aria-label="Navigasi bawah">
