@@ -79,6 +79,7 @@
     deferredPrompt: null,
     lastDeletedTx: null,
     dialogConfirmCb: null,
+    dialogCancelCb: null,
   };
 
   // ---------- Helpers ----------
@@ -1193,39 +1194,48 @@
       return;
     }
 
-    if (id) {
-      const idx = state.transactions.findIndex((t) => t.id === id);
-      if (idx !== -1) {
-        state.transactions[idx] = {
-          ...state.transactions[idx],
-          type: state.txForm.type,
-          amount,
-          categoryId: state.txForm.categoryId,
-          date,
-          note,
-        };
+    const saveTransaction = () => {
+      if (id) {
+        const idx = state.transactions.findIndex((t) => t.id === id);
+        if (idx !== -1) {
+          state.transactions[idx] = { ...state.transactions[idx], type: state.txForm.type, amount, categoryId: state.txForm.categoryId, date, note };
+        }
+        const updated = state.transactions.find((t) => t.id === id); if (updated) syncUpsert(updated);
+        showToast('Transaksi diperbarui');
+      } else {
+        const created = { id: generateId('tx'), type: state.txForm.type, amount, categoryId: state.txForm.categoryId, date, note, createdAt: Date.now() };
+        state.transactions.push(created);
+        syncUpsert(created);
+        showToast('Transaksi berhasil dicatat');
       }
-      const updated = state.transactions.find((t) => t.id === id); if (updated) syncUpsert(updated);
-      showToast('Transaksi diperbarui');
-    } else {
-      const created = {
-        id: generateId('tx'),
-        type: state.txForm.type,
-        amount,
-        categoryId: state.txForm.categoryId,
-        date,
-        note,
-        createdAt: Date.now(),
-      };
-      state.transactions.push(created);
-      syncUpsert(created);
-      showToast('Transaksi berhasil dicatat');
-    }
+      saveTransactions();
+      closeTransactionModal();
+      state.selectedDonutCatId = null;
+      renderAll();
+    };
 
-    saveTransactions();
-    closeTransactionModal();
-    state.selectedDonutCatId = null;
-    renderAll();
+    const pending = { type: state.txForm.type, amount, categoryId: state.txForm.categoryId };
+    if (shouldWarnExpense(pending)) {
+      openExpenseWarning(pending, saveTransaction);
+      return;
+    }
+    saveTransaction();
+  }
+
+  function shouldWarnExpense(transaction) {
+    return transaction.type === 'expense' && Number(transaction.amount) >= 150000;
+  }
+
+  function openExpenseWarning(transaction, onConfirm, onCancel = () => {}) {
+    const category = getCategoryById(transaction.categoryId)?.name || 'Lainnya';
+    openDialog({
+      title: 'Jangan boros!!',
+      message: `<strong>Pengeluaran ${escapeHtml(category.toLocaleLowerCase('id'))} sebesar ${escapeHtml(formatRupiah(transaction.amount))} sudah terdeteksi.</strong><br>Yakin nggak impulsif?`,
+      confirmText: 'Tetap Catat',
+      confirmClass: 'bg-[#C95F50] hover:bg-[#A84334]',
+      onConfirm,
+      onCancel,
+    });
   }
 
   function handleDeleteCurrentTx() {
@@ -1317,7 +1327,7 @@
   }
 
   // ---------- Dialog & Toast ----------
-  function openDialog({ title, message, confirmText = 'Ya, Lanjutkan', confirmClass = 'bg-[#708DA9] hover:bg-[#5A7691]', showCancel = true, onConfirm = null }) {
+  function openDialog({ title, message, confirmText = 'Ya, Lanjutkan', confirmClass = 'bg-[#708DA9] hover:bg-[#5A7691]', showCancel = true, onConfirm = null, onCancel = null }) {
     $('dialog-title').textContent = title;
     $('dialog-message').innerHTML = message;
     const confirmBtn = $('dialog-confirm-btn');
@@ -1325,12 +1335,20 @@
     confirmBtn.className = `px-4 py-2 rounded-xl text-white text-xs font-bold transition ${confirmClass}`;
     $('dialog-cancel-btn').classList.toggle('hidden', !showCancel);
     state.dialogConfirmCb = onConfirm;
+    state.dialogCancelCb = onCancel;
     $('dialog-modal').classList.remove('modal-hidden');
   }
 
   function closeDialog() {
     $('dialog-modal').classList.add('modal-hidden');
     state.dialogConfirmCb = null;
+    state.dialogCancelCb = null;
+  }
+
+  function cancelDialog() {
+    const onCancel = state.dialogCancelCb;
+    closeDialog();
+    if (typeof onCancel === 'function') onCancel();
   }
 
   let toastTimer = null;
@@ -1613,6 +1631,10 @@
         || state.categories.find((item) => item.id === (type === 'income' ? 'other_inc' : 'other_exp'));
       const date = /^\d{4}-\d{2}-\d{2}$/.test(parsed.date) ? parsed.date : getLocalDateString();
       const tx = { id: generateId('tx'), type, amount, categoryId: category.id, note: String(parsed.note || text), date, createdAt: Date.now() };
+      if (shouldWarnExpense(tx)) {
+        const confirmed = await new Promise((resolve) => openExpenseWarning(tx, () => resolve(true), () => resolve(false)));
+        if (!confirmed) return;
+      }
       state.transactions.push(tx); saveTransactions(); syncUpsert(tx); renderAll();
       input.value = ''; showToast(`Transaksi ${type === 'income' ? 'pemasukan' : 'pengeluaran'} berhasil dicatat`);
     } catch (error) {
@@ -1786,13 +1808,13 @@
     $('import-json-input').addEventListener('change', handleImportJson);
 
     // Dialog Modal
-    $('dialog-cancel-btn').addEventListener('click', closeDialog);
+    $('dialog-cancel-btn').addEventListener('click', cancelDialog);
     $('dialog-confirm-btn').addEventListener('click', () => {
       if (typeof state.dialogConfirmCb === 'function') state.dialogConfirmCb();
       closeDialog();
     });
     $('dialog-modal').addEventListener('click', (e) => {
-      if (e.target === $('dialog-modal')) closeDialog();
+      if (e.target === $('dialog-modal')) cancelDialog();
     });
 
     // PWA Install Events
@@ -1825,7 +1847,7 @@
       if (e.key === 'Escape') {
         closeTransactionModal();
         closeCategoryModal();
-        closeDialog();
+        cancelDialog();
       }
     });
   }
